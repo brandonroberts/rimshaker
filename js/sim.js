@@ -5,7 +5,7 @@ const DIFF = [
   { name: 'All-star', sig: .058, react: .15, steal: 1.1, spd: 1.045, gap: 1.12, help: 1, win: -.004 }];
 const IDEAL = .775, SHOT_CLOCK = 14;
 const S = { phase: 'menu', mode: 'exh', q: 1, qn: 4, qLen: 60, clock: 60, shot: SHOT_CLOCK, score: [0, 0], line: [[], []], ctrl: 0, diff: 1, t: 0, pt: 0, hype: .2, teams: [TEAMS[0], TEAMS[5]], demo: false, lastTouch: 0, pass: null, first: 0 };
-const Inp = { x: 0, y: 0, wx: 0, wz: 0, turbo: false, shoot: false, sDown: false, sUp: false, pDown: false, mDown: false, idle: 0 };
+const Inp = { x: 0, y: 0, wx: 0, wz: 0, turbo: false, shoot: false, sDown: false, sUp: false, pDown: false, mDown: false, sk: null, sCancel: false, idle: 0 }; // sk: release timing measured by the camera
 
 class Ball {
   constructor() { this.p = { x: 0, y: BALL_R, z: 0 }; this.v = { x: 0, y: 0, z: 0 }; this.st = 'loose'; this.by = null; this.spin = { x: 0, y: 0, z: 0 }; this.live = true; this.reset(); }
@@ -78,7 +78,7 @@ function releaseShot(p, k) {
   if (k < .30) { p.act = 'fake'; p.at = 0; Bus.emit('fake', p); for (const o of foes(p)) if (o.i !== S.ctrl || S.demo) if (dist(o, p) < 2.6 && !o.act && Math.random() < .42 - .1 * S.diff) o.ai.jumpAt = .02; return; }
   const hx = hoopX(p.team), d = dHoop(p), c = contest(p), gw = shotWindow(p), off = k - IDEAL, del = Math.abs(off) - gw, three = isThree(p.x, p.z, p.team); let e;
   const perfect = del <= 0; if (perfect) e = c > .78 ? rnd(0, .14) : rnd(0, .022); else e = .036 + del * .92 + c * .11 + (three ? .012 : 0) + Math.max(0, d - 8.4) * .02 + rnd(-.032, .05); if (e > .095) e = .165 + (e - .095) * .8;
-  e = Math.min(e, .62); p.relT = 0; ball.st = 'shot'; ball.by = null; const b = local(p, ...p.pose.slice(31, 34)); Object.assign(ball.p, b); ball.reset();
+  e = Math.min(e, .62); p.relT = 0; if (S.rate) p.at = k * SHOT_T; ball.st = 'shot'; ball.by = null; const b = local(p, ...p.pose.slice(31, 34)); Object.assign(ball.p, b); ball.reset();
   const ux = (hx - b.x), uz = -b.z, l = hyp(ux, uz) || 1, al = e * Math.sign(off || 1) * (e > .15 ? rnd(.75, 1) : 1), lt = e * rnd(-.62, .62); ball.launch(hx + ux / l * al - uz / l * lt, RIM_Y, uz / l * al + ux / l * lt, lerp(61, 50.5, sm(d, 1, 7)));
   ball.shot = { p, three, d, perfect, c, kind: 'jump', off, live: S.clock }; p.stats.fga++; if (three) p.stats.tpa++; credit(p); Bus.emit('release', ball.shot);
 }
@@ -179,7 +179,7 @@ function stepPlayer(p, dt) {
   // actions
   const hx = hoopX(p.team);
   switch (p.act) {
-    case 'shot': { p.k = p.at / SHOT_T; if (p.k > .42 && !p.jumped) { p.jumped = true; p.vy = 3.4; } if (p.relT < 0) { if (p.k > 1.08) releaseShot(p, 1.08); if (!has && p.relT < 0) p.act = null; } else if (p.y <= 0 && p.relT > .5) p.act = null; break; }
+    case 'shot': { p.k = p.at * (S.rate || 1) / SHOT_T; if (p.k > .42 && !p.jumped) { p.jumped = true; p.vy = 3.4; } if (p.relT < 0) { if (p.k > 1.08) releaseShot(p, 1.08); if (!has && p.relT < 0) p.act = null; } else if (p.y <= 0 && p.relT > .5) p.act = null; break; }
     case 'fake': if (p.at > .16) p.act = null; break;
     case 'lay': { const q = Math.min(1, p.at / p.T); p.x = lerp(p.p0.x, p.p1.x, q); p.z = lerp(p.p0.z, p.p1.z, q); p.y = 4 * .72 * q * (1 - q); if (q > .54 && p.relT < 0 && has) {
       const c = contest(p), diff = p.team === 1 ? [.045, .02, 0][S.diff] : 0, r = Math.random(), miss = .07 + c * .42 + diff * 2 - (p.d.dnk + p.d.sht - 160) * .004; p.relT = 0; const b = local(p, ...p.pose.slice(31, 34)); Object.assign(ball.p, b); ball.st = 'shot'; ball.by = null; ball.reset(); const bad = r < miss && !p.heat, a = rnd(TAU), e = bad ? rnd(.2, .3) : rnd(0, .03); ball.launch(hx + Math.cos(a) * e, RIM_Y, Math.sin(a) * e, 60); ball.shot = { p, three: false, d: dHoop(p), kind: 'layup', c, perfect: false }; p.stats.fga++; credit(p); Bus.emit('release', ball.shot);
@@ -311,14 +311,14 @@ function userCtl(p, dt) {
   } else if (Inp.pDown && offTeam() === 1) switchPlayer();
   clearEdges();
 }
-function clearEdges() { Inp.sDown = Inp.sUp = Inp.pDown = Inp.mDown = false; }
+function clearEdges() { Inp.sDown = Inp.sUp = Inp.pDown = Inp.mDown = Inp.sCancel = false; Inp.sk = null; }
 function switchPlayer() { const f = holder() || ball.p; let best = null, bd = 1e9; for (let i = 0; i < 3; i++) if (i !== S.ctrl) { const d = hyp(PL[i].x - f.x, PL[i].z - f.z); if (d < bd) { bd = d; best = i; } } S.ctrl = best; Inp.idle = 0; Bus.emit('switch', PL[best]); }
 
 // ---------- three-point contest
 const RACKS = [[.75, 7.0], [4.75, 5.85], [7.55, 0], [4.75, -5.85], [.75, -7.0]].map(([a, z]) => ({ x: HOOP_X - a, z }));
 const xb = [0, 1, 2, 3, 4, 5].map(() => { const b = new Ball(); b.live = false; return b; });
 function newThree(o) {
-  Object.assign(S, { mode: 'three', phase: 'three', pt: 0, clock: 60, score: [0, 0], demo: false, ctrl: 0, rack: 0, left: 5, made: 0, res: [], hype: .3, run: 0, xi: 0, done: false }, o); PL.forEach((p, i) => { p.reset(); p.on = i === 0; p.d = S.teams[p.team].pl[p.slot]; p.stats = { fga: 0, fgm: 0, tpa: 0, tpm: 0 }; }); const best = S.teams[0].pl.slice().sort((a, b) => b.sht - a.sht)[0]; PL[0].d = best; const p = PL[0]; p.x = RACKS[0].x; p.z = RACKS[0].z; p.yaw = Math.atan2(HOOP_X - p.x, -p.z); xb.forEach(b => { b.live = false; }); ball.reset(); ball.st = 'held'; ball.by = p; S.go = -3; Bus.emit('newgame', { three: true });
+  Object.assign(S, { mode: 'three', phase: 'three', pt: 0, clock: 60, score: [0, 0], demo: false, ctrl: 0, rack: 0, left: 5, made: 0, res: [], hype: .3, run: 0, xi: 0, done: false, rate: 0 }, o); PL.forEach((p, i) => { p.reset(); p.on = i === 0; p.d = S.teams[p.team].pl[p.slot]; p.stats = { fga: 0, fgm: 0, tpa: 0, tpm: 0 }; }); const best = S.teams[0].pl.slice().sort((a, b) => b.sht - a.sht)[0]; PL[0].d = best; const p = PL[0]; p.x = RACKS[0].x; p.z = RACKS[0].z; p.yaw = Math.atan2(HOOP_X - p.x, -p.z); xb.forEach(b => { b.live = false; }); ball.reset(); ball.st = 'held'; ball.by = p; S.go = -3; Bus.emit('newgame', { three: true });
 }
 function onThreeMade(b) { const m = b.money, pts = m ? 2 : 1; S.score[0] += pts; S.made++; S.run++; S.res[b.idx] = pts; PL[0].stats.tpm++; if (S.run >= 4) PL[0].heat = true; S.hype = clamp(S.hype + .22); Bus.emit('score', { team: 0, p: PL[0], pts, sh: b.shot, swish: !b.rim, side: 1, three: true, money: m, run: S.run }); }
 function stepThree(dt) {
@@ -328,7 +328,7 @@ function stepThree(dt) {
   if (!S.done && S.go >= 0) {
     if (d > .12 && !p.act) { const k = Math.min(1, d * 2.5); p.mx = (rk.x - p.x) / d * k; p.mz = (rk.z - p.z) / d * k; p.turbo = d > 1; }
     if (ball.st !== 'held' && p.relT > .30 && S.left > 0 && d < .4) { ball.reset(); ball.st = 'held'; ball.by = p; p.act = null; p.relT = -1; p.y = 0; p.vy = 0; p.key = 'x'; }
-    if (ball.st === 'held') { if (Inp.sDown && !p.act && d < .5) { startShoot(p); } if (p.act === 'shot' && p.relT < 0 && Inp.sUp) { if (p.k < .3) p.act = null; else releaseShot(p, p.k); } }
+    if (ball.st === 'held') { if (Inp.sDown && !p.act && d < .5) { startShoot(p); } if (p.act === 'shot' && p.relT < 0 && Inp.sCancel) p.act = null; else if (p.act === 'shot' && p.relT < 0 && Inp.sUp) { const k = Inp.sk ?? p.k; if (k < .3) p.act = null; else releaseShot(p, k); } }
   } clearEdges();
   stepPlayer(p, dt); if (p.act === 'fake') p.act = null; animate(p, dt);
   if (ball.st === 'shot' && !ball.handed) { const b = xb[S.xi++ % xb.length]; Object.assign(b.p, ball.p); Object.assign(b.v, ball.v); Object.assign(b.spin, ball.spin); b.reset(); b.live = true; b.st = 'shot'; b.shot = ball.shot; b.idx = S.rack * 5 + 5 - S.left; b.money = S.left === 1; ball.st = 'gone'; ball.p = { x: 0, y: -5, z: 0 }; S.left--; if (S.left === 0) { if (S.rack < 4) { S.rack++; S.left = 5; S.wait = 1; } else S.last = 1; } Bus.emit('racked', {}); }

@@ -92,12 +92,13 @@ function lead(t, sub) { const e = $('lead'); e.hidden = !t; if (!t) return; e.te
 function dressTeams(h, v) { S.teams = [h, v]; PL.forEach((p, i) => { p.d = S.teams[p.team].pl[p.slot]; bodies[i].dress(p.d, S.teams[p.team], p.team === 0); }); }
 function menuTeam() { const h = TEAMS[Opt.home], v = TEAMS[awayIdx()]; S.teams = [h, v]; for (let i = 0; i < 3; i++) { PL[i].d = h.pl[i]; bodies[i].dress(h.pl[i], h, true); } dressArena(h, v); paintBoards({ home: h, away: v, score: [0, 0], clock: '7:30', q: '', shot: 14, msg: 'TONIGHT' }); }
 function toMenu() {
+  Cam.close();
   Rep.on = false; Rep.want = null; $('rp').hidden = true; $('lint').classList.remove('on'); lead(); S.phase = 'menu'; S.mode = 'exh'; S.demo = false; $('hud').hidden = true; $('menu').hidden = false; PL.forEach((p, i) => { p.reset(); p.on = i < 3; }); const X = [.98, 0, -.95], Z = [-.62, .15, -.75]; for (let i = 0; i < 3; i++) { PL[i].x = X[i]; PL[i].z = Z[i]; PL[i].yaw = X[i] * .22; } S.pre = [pArms, pFinger, (p, t) => { pStand(p, t); put(p, 21, .25, 1.05, .05); p[27] = -.9; p[29] = .3; }]; ball.reset(); ball.st = 'held'; ball.by = PL[1]; S.poss = 0;
   FX.racks.forEach(r => { r.G.visible = false; }); FX.xb.forEach(b => { b.visible = false; }); FX.conf.clear(); A.show = .35; menuTeam(); drawMenu(); Cine.snap = true; Cine.icut = 0; Snd.music(true);
 }
 function startGame() {
   Snd.music(false); const h = TEAMS[Opt.home], v = TEAMS[awayIdx()], three = Opt.mode === 'three', run = Opt.mode === 'run'; $('menu').hidden = true; $('hud').hidden = false; lead(); Rep.buf.length = 0; Rep.on = false; Rep.want = null; Rep.lastAt = -99; Rep.best = null; FX.conf.clear(); theme(h, v); S.pre = null; UI.last = {}; UI.jmsg = ''; S.camPunch = 0; tsTarget = timeScale = 1; tsHold = 0; Cine.icut = 0;
-  if (three) newThree({ teams: [h, v] }); else newGame({ mode: 'exh', teams: [h, v], qLen: run ? 60 : Opt.len, diff: run ? RUN_DIFF[Opt.run.g % 5] : Opt.diff, qn: 4 }); const alt = altKit(h, v); PL.forEach((p, i) => { if (p.on) bodies[i].dress(p.d, S.teams[p.team], p.team === 0 || alt); }); $('hud').classList.toggle('three', three); if (A.home !== h || A.away !== v) dressArena(h, v);
+  if (three) newThree({ teams: [h, v], clock: Cam.on ? 90 : 60 }); else newGame({ mode: 'exh', teams: [h, v], qLen: run ? 60 : Opt.len, diff: run ? RUN_DIFF[Opt.run.g % 5] : Opt.diff, qn: 4 }); const alt = altKit(h, v); PL.forEach((p, i) => { if (p.on) bodies[i].dress(p.d, S.teams[p.team], p.team === 0 || alt); }); $('hud').classList.toggle('three', three); if (A.home !== h || A.away !== v) dressArena(h, v);
   $('th').textContent = three ? 'Score' : h.ab; $('ta').textContent = v.ab; $('sa').hidden = three; $('bug').style.gridTemplateColumns = three ? 'auto auto' : ''; $('touch').hidden = !UI.touch; $('tip').classList.remove('on'); $('call').classList.remove('on'); callT = 0; FX.racks.forEach(r => { r.G.visible = three; r.bl.forEach(b => { b.visible = true; }); }); FX.xb.forEach(b => { b.visible = false; }); Cine.snap = true; wipe(); if (!three) { lead(`${h.name} v ${v.name}`, run ? `Title run, game ${Opt.run.g % 5 + 1} of 5` : `${h.city} at home to ${v.city}`); A.showT = 5; Snd.cheer(.7); Snd.organ(0); }
 }
 
@@ -117,7 +118,7 @@ function simulate(dt) {
   if (Rep.want && S.t > Rep.want.at + Rep.want.post && (S.phase === 'inbound' || S.phase === 'break')) { const w = Rep.want; Rep.want = null; if (!S.demo) Rep.start({ ...w, side: w.side }); } else if (Rep.want && S.t > Rep.want.at + 4) Rep.want = null;
 }
 function frame(now) {
-  requestAnimationFrame(frame); let raw = Math.min(.1, (now - last) / 1000 || .016); last = now; if (R.lost || UI.paused || document.hidden) return; perf(raw); tick(Math.min(raw, .045)); renderFrame();
+  requestAnimationFrame(frame); let raw = Math.min(.1, (now - last) / 1000 || .016); last = now; if (R.lost || UI.paused || document.hidden || !$('camset').hidden) return; perf(raw); tick(Math.min(raw, .045)); renderFrame();
 }
 function tick(raw) {
   clockT += raw; R.time.value = clockT; if (hitStop > 0) { hitStop -= raw; } if (tsHold > 0) tsHold -= raw; else tsTarget = 1; timeScale = damp(timeScale, tsTarget, tsTarget < timeScale ? 22 : 6, raw); const dt = raw * (hitStop > 0 ? .04 : timeScale); if (!$('help').hidden && S.phase !== 'menu') return;

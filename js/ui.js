@@ -1,6 +1,6 @@
 // Menus, score bug, input.
 const store = { get(k, d) { try { const v = JSON.parse(localStorage.getItem('rimshaker.' + k)); return v ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rimshaker.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
-const Opt = Object.assign({ home: 0, away: 5, mode: 'exh', diff: 0, len: 60, cam: 'auto', gfx: 'auto', snd: true, run: { g: 0, titles: 0 }, best3: 0, seen: false }, store.get('opt', {}));
+const Opt = Object.assign({ home: 0, away: 5, mode: 'exh', diff: 0, len: 60, cam: 'auto', gfx: 'auto', snd: true, run: { g: 0, titles: 0 }, best3: 0, best3cam: 0, shoot: 'tap', seen: false }, store.get('opt', {}));
 const saveOpt = () => store.set('opt', Opt);
 const UI = { touch: COARSE, paused: false, last: {} };
 const setTxt = (id, v) => { if (UI.last[id] !== v) { UI.last[id] = v; $(id).textContent = v; } };
@@ -17,9 +17,9 @@ function awayIdx() { return Opt.mode === 'run' ? runOrder()[Opt.run.g % 5] : Opt
 function drawMenu() {
   const h = TEAMS[Opt.home]; if (Opt.away === Opt.home) Opt.away = (Opt.home + 1) % TEAMS.length; const v = TEAMS[awayIdx()]; theme(h, v); $('hn').textContent = h.city + ' ' + h.name; $('an').textContent = v.city + ' ' + v.name;
   const av = k => Math.round(h.pl.reduce((a, p) => a + p[k], 0) / 3); $('rate').innerHTML = [['Speed', 'spd'], ['Shooting', 'sht'], ['Dunks', 'dnk'], ['Defence', 'def']].map(([n, k]) => `<div>${n}<i style="--v:${(av(k) - 60) / 38 * 100}%"></i></div>`).join('');
-  const seg = (id, val) => { for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset.v === String(val)); }; seg('mode', Opt.mode); seg('diff', Opt.diff); seg('len', Opt.len); seg('camseg', Opt.cam); seg('gfx', Opt.gfx);
+  const seg = (id, val) => { for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset.v === String(val)); }; seg('mode', Opt.mode); seg('diff', Opt.diff); seg('len', Opt.len); seg('camseg', Opt.cam); seg('gfx', Opt.gfx); seg('shoot', Opt.shoot); $('shoot').hidden = Opt.mode !== 'three'; const cam = Opt.shoot === 'cam';
   $('pick2').hidden = Opt.mode === 'three'; $('a0').style.visibility = $('a1').style.visibility = Opt.mode === 'run' ? 'hidden' : ''; $('opts').hidden = Opt.mode !== 'exh';
-  const star = h.pl.slice().sort((a, b) => b.sht - a.sht)[0]; $('info').textContent = Opt.mode === 'exh' ? h.pl.map(p => p.n).join(', ') : Opt.mode === 'run' ? `Game ${Opt.run.g % 5 + 1} of 5, ${DIFF[RUN_DIFF[Opt.run.g % 5]].name} level.${Opt.run.titles ? ' Titles won: ' + Opt.run.titles : ''}` : `${star.n} shoots 25 balls in 60 seconds. Best score: ${Opt.best3}`;
+  const star = h.pl.slice().sort((a, b) => b.sht - a.sht)[0]; $('info').textContent = Opt.mode === 'exh' ? h.pl.map(p => p.n).join(', ') : Opt.mode === 'run' ? `Game ${Opt.run.g % 5 + 1} of 5, ${DIFF[RUN_DIFF[Opt.run.g % 5]].name} level.${Opt.run.titles ? ' Titles won: ' + Opt.run.titles : ''}` : cam ? `Your real shot, 25 balls in 90 seconds. Best score: ${Opt.best3cam}` : `${star.n} shoots 25 balls in 60 seconds. Best score: ${Opt.best3}`;
   $('play').textContent = Opt.mode === 'three' ? 'Start shooting' : 'Tip off'; for (const i of ['snd', 'snd2']) $(i).textContent = Opt.snd ? 'Sound on' : 'Sound off';
 }
 function drawKeys() {
@@ -53,23 +53,25 @@ function results() {
 }
 const val = p => p.stats.pts + p.stats.reb * 1.1 + p.stats.ast * 1.4 + p.stats.stl * 2 + p.stats.blk * 2 + (S.score[p.team] > S.score[1 - p.team] ? 4 : 0);
 function results3() {
-  const s = S.score[0], nb = s > Opt.best3; if (nb) { Opt.best3 = s; saveOpt(); } const tier = s >= 24 ? 'Unreal' : s >= 19 ? 'Sharpshooter' : s >= 14 ? 'Solid night' : s >= 8 ? 'Warming up' : 'Cold hands';
-  $('resin').innerHTML = `<h2>${tier}</h2><div class="fs"><div>Your score<b>${s}</b></div><div>Best<b>${Opt.best3}</b></div></div><p>${nb ? 'New personal best. ' : ''}${S.made} of 25 shots made. A perfect round is 30, because the last ball on each rack counts double.</p><button class="go" id="again">Shoot again</button><button class="alt" id="tomenu">Back to menu</button>`;
-  $('res').hidden = false; $('again').onclick = () => { $('res').hidden = true; startGame(); }; $('tomenu').onclick = () => { $('res').hidden = true; toMenu(); };
+  const s = S.score[0], bk = Cam.on ? 'best3cam' : 'best3', nb = s > Opt[bk]; if (nb) { Opt[bk] = s; saveOpt(); } const tier = s >= 24 ? 'Unreal' : s >= 19 ? 'Sharpshooter' : s >= 14 ? 'Solid night' : s >= 8 ? 'Warming up' : 'Cold hands';
+  $('resin').innerHTML = `<h2>${tier}</h2><div class="fs"><div>Your score<b>${s}</b></div><div>Best<b>${Opt[bk]}</b></div></div><p>${nb ? 'New personal best. ' : ''}${S.made} of 25 shots made. A perfect round is 30, because the last ball on each rack counts double.</p><button class="go" id="again">Shoot again</button><button class="alt" id="tomenu">Back to menu</button>`;
+  $('res').hidden = false; $('again').onclick = () => { $('res').hidden = true; if (Cam.on) Cam.open(); else startGame(); }; $('tomenu').onclick = () => { $('res').hidden = true; toMenu(); };
 }
 
 // ---------- input
 const keys = {}; let stick = null, padPrev = [];
 function setTouch(v) { if (UI.touch === v) return; UI.touch = v; $('touch').hidden = !v || S.phase === 'menu'; UI.last.off = UI.last.ctl = undefined; drawKeys(); }
 function act(k, down) { if (down) { if (Cine.skip()) return; if (k === 's') { Inp.shoot = true; Inp.sDown = true; Inp.sUp = false; } else if (k === 'p') Inp.pDown = true; else Inp.mDown = true; } else if (k === 's') { if (Inp.shoot) Inp.sUp = true; Inp.shoot = false; } }
-function pauseGame(v) { if (S.phase === 'menu' || !$('res').hidden) return; UI.paused = v; $('paused').hidden = !v; Snd.suspend(v); if (v) drawMenu(); clearEdges(); Inp.shoot = false; for (const k in keys) keys[k] = false; }
+function pauseGame(v) { if (S.phase === 'menu' || !$('res').hidden) return; UI.paused = v; $('paused').hidden = !v; Snd.suspend(v); if (v) drawMenu(); else Cam.resume(); clearEdges(); Inp.shoot = false; for (const k in keys) keys[k] = false; }
+const begin = () => Opt.mode === 'three' && Opt.shoot === 'cam' ? Cam.open() : startGame();
 function initUI() {
   Snd.set(Opt.snd);
   const on = (id, f) => { $(id).onclick = e => { Snd.init(); Snd.set(Opt.snd); f(e); }; };
   const cyc = (k, d) => { Snd.ui(); do Opt[k] = (Opt[k] + d + TEAMS.length) % TEAMS.length; while (k === 'away' && Opt.away === Opt.home); saveOpt(); drawMenu(); if (k === 'home') menuTeam(); };
   on('h0', () => cyc('home', -1)); on('h1', () => cyc('home', 1)); on('a0', () => cyc('away', -1)); on('a1', () => cyc('away', 1));
-  const seg = (id, k, num) => { for (const b of $(id).children) b.onclick = () => { Snd.init(); Snd.ui(); Opt[k] = num ? +b.dataset.v : b.dataset.v; saveOpt(); drawMenu(); if (k === 'gfx') applyGfx(); if (k === 'cam') Cine.snap = true; }; }; seg('mode', 'mode'); seg('diff', 'diff', 1); seg('len', 'len', 1); seg('camseg', 'cam'); seg('gfx', 'gfx');
-  on('play', () => { Snd.ui(1); if (!Opt.seen) { Opt.seen = true; saveOpt(); $('help').hidden = false; UI.after = startGame; } else startGame(); });
+  const seg = (id, k, num) => { for (const b of $(id).children) b.onclick = () => { Snd.init(); Snd.ui(); Opt[k] = num ? +b.dataset.v : b.dataset.v; saveOpt(); drawMenu(); if (k === 'gfx') applyGfx(); if (k === 'cam') Cine.snap = true; }; }; seg('mode', 'mode'); seg('diff', 'diff', 1); seg('len', 'len', 1); seg('camseg', 'cam'); seg('gfx', 'gfx'); seg('shoot', 'shoot');
+  on('play', () => { Snd.ui(1); if (!Opt.seen) { Opt.seen = true; saveOpt(); $('help').hidden = false; UI.after = begin; } else begin(); });
+  on('camcancel', () => { Cam.close(); if (S.phase !== 'menu') toMenu(); }); on('camretry', () => Cam.open()); on('camtap', () => { Cam.close(); Opt.shoot = 'tap'; saveOpt(); drawMenu(); $('res').hidden = true; startGame(); });
   on('how', () => { $('help').hidden = false; UI.after = null; }); on('how2', () => { $('help').hidden = false; UI.after = null; }); on('helpx', () => { $('help').hidden = true; const f = UI.after; UI.after = null; f && f(); });
   const snd = () => { Opt.snd = !Opt.snd; Snd.set(Opt.snd); saveOpt(); drawMenu(); }; on('snd', snd); on('snd2', snd); on('pause', () => pauseGame(true)); on('resume', () => pauseGame(false)); on('quit', () => { pauseGame(false); toMenu(); });
   // touch

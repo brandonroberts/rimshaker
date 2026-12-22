@@ -63,6 +63,7 @@ function reloadWhenReady() {
 function onContextLost() {
   if (R.lost) return; R.lost = true;
   if (document.hidden) { document.addEventListener('visibilitychange', () => location.reload(), { once: true }); return; } // dropped in the background, not a crash
+  if (typeof Cam === 'object' && Cam.stream) { Crash.at('camera shooting', {}); Opt.shoot = 'tap'; saveOpt(); Cam.close(); } // blame the tracker, not the graphics
   Fix.log.push(Crash.stage); const again = Crash.fix && Fix.log.length < 12; if (again) Object.assign(Fix, Crash.fix); const saved = Fix.save();
   loadFailed(again && saved ? 'The 3D graphics crashed. Trying again without the part that failed. This can take a few minutes.' : 'The 3D graphics keep crashing on this device.', crashText());
   if (again && saved) reloadWhenReady();
