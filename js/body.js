@@ -201,7 +201,7 @@ function paintAtlas(cv, d, team, home) {
 let bumpTex; function bodyBump() {
   if (bumpTex) return bumpTex; const [c, g] = mkCanvas(512, 512); g.fillStyle = '#808080'; g.fillRect(0, 0, 512, 512); g.save(); g.filter = 'blur(3px)'; g.lineCap = 'round';
   const wr = (x0, y0, w, h, n) => { g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip(); for (let i = 0; i < n; i++) { const x = x0 + rnd(w), y = y0 + rnd(h), l = rnd(20, 60), a = rnd(-.5, .5) + (Math.random() < .5 ? 1.57 : .5); g.strokeStyle = i % 2 ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.35)'; g.lineWidth = rnd(2, 6); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * .5 + rnd(-8, 8), y + Math.sin(a) * l * .5, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); } g.restore(); };
-  wr(0, 70, 512, 154, 110); wr(320, 226, 192, 124, 60); g.restore(); bumpTex = safeTexture(new THREE.CanvasTexture(c)); return bumpTex;
+  wr(0, 70, 512, 154, 110); wr(320, 226, 192, 124, 60); g.restore(); bumpTex = canvasTexture(c, false, 1); return bumpTex;
 }
 
 // ---- rig
@@ -213,7 +213,7 @@ class Body {
     const bones = BIND.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; return b; });
     const inv = BIND.map(b => new THREE.Matrix4().makeTranslation(-b[0], -b[1], -b[2]));
     this.sk = new THREE.Skeleton(bones, inv); this.bones = bones;
-    [this.cv] = mkCanvas(1024, 1024); this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4; safeTexture(this.tex);
+    [this.cv] = mkCanvas(1024, 1024); this.tex = canvasTexture(this.cv, true, 4);
     this.uGlow = { value: 0 };
     const m = this.mat = litMaterial({ map: this.tex, bumpMap: bodyBump(), bumpScale: 2.2, envMapIntensity: .55 });
     if (Fix.mat < 3) m.onBeforeCompile = s => {

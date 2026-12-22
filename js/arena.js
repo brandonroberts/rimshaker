@@ -2,7 +2,7 @@
 const A = { ex: { value: .15 }, wave: { value: -99 }, hoops: [], home: null, away: null };
 const refl = o => { o.traverse(c => c.layers.enable(LAYER_REFL)); return o; };
 const std = (c, r = .6, m = 0, o = {}) => litMaterial({ color: c, roughness: r, metalness: m, envMapIntensity: .6, ...o });
-const tex = (cv, srgb = true) => { const t = new THREE.CanvasTexture(cv); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return safeTexture(t); };
+const tex = (cv, srgb = true) => canvasTexture(cv, srgb, 8);
 const FL = 33.4, FW = 20.6; // painted floor area
 
 function paintCourt(home) {

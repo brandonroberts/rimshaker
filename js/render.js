@@ -2,10 +2,10 @@
 const COARSE = matchMedia('(pointer:coarse)').matches;
 // Workarounds learned from GPU crashes on this device, kept between visits.
 const Fix = {
-  key: 'rimshaker.fix1',
+  key: 'rimshaker.fix2',
   tier: COARSE ? 1 : 0, // 0 full, 1 phones, 2 minimal
   mat: 0,     // 0 full lighting, 1 no environment light, 2 simple lighting, 3 unlit
-  tex: 0,     // 1 plain uploads without mipmaps, 2 also no sRGB textures
+  tex: COARSE ? 1 : 0, // 0 canvas uploads, 1 plain bytes, 2 also half size, 3 flat colours
   noShadow: 0, noPost: 0, skip: [], log: [],
   load() { try { Object.assign(this, JSON.parse(localStorage.getItem(this.key))); } catch { /* none, or private mode */ } },
   save() { const { tier, mat, tex, noShadow, noPost, skip, log } = this; try { localStorage.setItem(this.key, JSON.stringify({ tier, mat, tex, noShadow, noPost, skip, log })); return true; } catch { return false; } },
@@ -17,11 +17,25 @@ const litMaterial = o => {
   const { roughness, metalness, envMapIntensity, ...a } = o; if (Fix.mat < 3) return new THREE.MeshLambertMaterial(a);
   const { emissive, emissiveIntensity, emissiveMap, bumpMap, bumpScale, ...b } = a; return new THREE.MeshBasicMaterial(b);
 };
-const safeTexture = t => {
-  if (Fix.tex) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.anisotropy = 1; }
-  if (Fix.tex > 1) t.colorSpace = THREE.NoColorSpace; // decoded in the shader instead, see initRender
-  return t;
-};
+// Textures painted on a 2D canvas. Handing the canvas itself to the GPU crashes some phones (seen on Mali-G715), so
+// they paint on the CPU and upload plain bytes, with mipmaps built here and sRGB decoded in the shader.
+function canvasTexture(cv, srgb, anisotropy) {
+  if (!Fix.tex) { const t = new THREE.CanvasTexture(cv); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = anisotropy; return t; }
+  const all = []; for (let w = cv.width, h = cv.height; ; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) { all.push({ width: w, height: h, data: new Uint8Array(w * h * 4) }); if (w === 1 && h === 1) break; }
+  const read = () => {
+    all[0].data.set(cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data);
+    for (let l = 1; l < all.length; l++) {
+      const { width: W, height: H, data: a } = all[l - 1], { width: w, height: h, data: b } = all[l], dx = W > 1 ? 4 : 0, dy = H > 1 ? W * 4 : 0;
+      for (let y = 0, o = 0; y < h; y++) for (let x = 0, i = y * (H > 1 ? 2 : 1) * W * 4; x < w; x++, i += dx * 2) for (let c = 0; c < 4; c++, o++) b[o] = a[i + c] + a[i + dx + c] + a[i + dy + c] + a[i + dx + dy + c] + 2 >> 2;
+    }
+  };
+  const use = Fix.tex === 1 ? all : Fix.tex === 2 ? [all[1]] : [all[all.length - 1]], t = new THREE.DataTexture(use[0].data, use[0].width, use[0].height); // 2: half size, 3: one flat colour
+  t.generateMipmaps = false; t.flipY = true; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter;
+  if (use.length > 1) { t.mipmaps = use; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = anisotropy; }
+  const up = Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'needsUpdate').set;
+  Object.defineProperty(t, 'needsUpdate', { set(v) { if (v) read(); up.call(t, v); } }); // clones share these bytes
+  t.needsUpdate = true; return t;
+}
 const Q = {
   scale: 1, tier: Fix.tier,
   ...[
@@ -63,7 +77,9 @@ function initRender(canvas) {
   r.setPixelRatio(1); r.autoClear = false;
   r.shadowMap.enabled = Q.shadow > 0; r.shadowMap.type = Q.tier ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false;
   r.toneMapping = Fix.noPost ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-  if (Fix.tex > 1) THREE.ShaderChunk.map_fragment = THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;', 'sampledDiffuseColor.rgb = pow(sampledDiffuseColor.rgb, vec3(2.2)); diffuseColor *= sampledDiffuseColor;');
+  if (Fix.tex) for (const [chunk, v] of [['map_fragment', 'sampledDiffuseColor'], ['emissivemap_fragment', 'emissiveColor']]) {
+    THREE.ShaderChunk[chunk] = THREE.ShaderChunk[chunk].replace(/(vec4 \w+ = texture2D\([^;]*;)/, `$1 ${v}.rgb = mix(pow(${v}.rgb * .9478672986 + .0521327014, vec3(2.4)), ${v}.rgb * .0773993808, step(${v}.rgb, vec3(.04045)));`);
+  }
   R.scene = new THREE.Scene(); R.scene.background = new THREE.Color(0x07060a);
   R.scene.fog = new THREE.FogExp2(0x0d0a12, .0085);
   R.cam = new THREE.PerspectiveCamera(40, 1, .1, 170);
@@ -139,7 +155,7 @@ async function warmUp(pause) {
   const probe = async (name, fix, material, shadow) => { quad.material = material; quad.receiveShadow = !!shadow; const ok = await draw(name, fix, shadow); material.dispose(); return ok; };
   const map = A.ftex, O = { map, roughness: .5 };
   if (!await probe('plain test', lighterLoad(), new THREE.MeshBasicMaterial())) return false;
-  if (!await probe('texture test', Fix.tex < 2 ? { tex: Fix.tex + 1 } : null, new THREE.MeshBasicMaterial({ map }))) return false;
+  if (!await probe('texture test', Fix.tex < 3 ? { tex: Fix.tex + 1 } : null, new THREE.MeshBasicMaterial({ map }))) return false;
   if (Fix.mat < 3 && !await probe('simple light test', { mat: 3 }, new THREE.MeshLambertMaterial({ map }))) return false;
   if (Fix.mat < 2 && !await probe('full light test', { mat: 2 }, new THREE.MeshStandardMaterial(O))) return false;
   scene.environment = env;
