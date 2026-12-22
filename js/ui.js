@@ -54,7 +54,7 @@ function results() {
 const val = p => p.stats.pts + p.stats.reb * 1.1 + p.stats.ast * 1.4 + p.stats.stl * 2 + p.stats.blk * 2 + (S.score[p.team] > S.score[1 - p.team] ? 4 : 0);
 function results3() {
   const s = S.score[0], bk = Cam.on ? 'best3cam' : 'best3', nb = s > Opt[bk]; if (nb) { Opt[bk] = s; saveOpt(); } const tier = s >= 24 ? 'Unreal' : s >= 19 ? 'Sharpshooter' : s >= 14 ? 'Solid night' : s >= 8 ? 'Warming up' : 'Cold hands';
-  $('resin').innerHTML = `<h2>${tier}</h2><div class="fs"><div>Your score<b>${s}</b></div><div>Best<b>${Opt[bk]}</b></div></div><p>${nb ? 'New personal best. ' : ''}${S.made} of 25 shots made. A perfect round is 30, because the last ball on each rack counts double.</p><button class="go" id="again">Shoot again</button><button class="alt" id="tomenu">Back to menu</button>`;
+  $('resin').innerHTML = `<h2>${tier}</h2><div class="fs"><div>Your score<b>${s}</b></div><div>Best<b>${Opt[bk]}</b></div></div><p>${nb ? 'New personal best. ' : ''}${S.made} of 25 shots made. A perfect round is 30, because the last ball on each rack counts double.</p>${Cam.on ? `<p style="font-size:13px">${Cam.report()}</p>` : ''}<button class="go" id="again">Shoot again</button><button class="alt" id="tomenu">Back to menu</button>`;
   $('res').hidden = false; $('again').onclick = () => { $('res').hidden = true; if (Cam.on) Cam.open(); else startGame(); }; $('tomenu').onclick = () => { $('res').hidden = true; toMenu(); };
 }
 
@@ -62,7 +62,7 @@ function results3() {
 const keys = {}; let stick = null, padPrev = [];
 function setTouch(v) { if (UI.touch === v) return; UI.touch = v; $('touch').hidden = !v || S.phase === 'menu'; UI.last.off = UI.last.ctl = undefined; drawKeys(); }
 function act(k, down) { if (down) { if (Cine.skip()) return; if (k === 's') { Inp.shoot = true; Inp.sDown = true; Inp.sUp = false; } else if (k === 'p') Inp.pDown = true; else Inp.mDown = true; } else if (k === 's') { if (Inp.shoot) Inp.sUp = true; Inp.shoot = false; } }
-function pauseGame(v) { if (S.phase === 'menu' || !$('res').hidden) return; UI.paused = v; $('paused').hidden = !v; Snd.suspend(v); if (v) drawMenu(); else Cam.resume(); clearEdges(); Inp.shoot = false; for (const k in keys) keys[k] = false; }
+function pauseGame(v) { if (S.phase === 'menu' || !$('res').hidden) return; UI.paused = v; $('paused').hidden = !v; Snd.suspend(v); if (v) { drawMenu(); Cam.pausedAt = performance.now(); $('caminfo').textContent = Cam.on ? Cam.report() : ''; } else Cam.resume(); clearEdges(); Inp.shoot = false; for (const k in keys) keys[k] = false; }
 const begin = () => Opt.mode === 'three' && Opt.shoot === 'cam' ? Cam.open() : startGame();
 function initUI() {
   Snd.set(Opt.snd);
