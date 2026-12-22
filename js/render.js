@@ -1,20 +1,44 @@
 // Renderer, planar floor reflection, bloom and final grade.
 const COARSE = matchMedia('(pointer:coarse)').matches;
-const Q = { pr: Math.min(devicePixelRatio || 1, COARSE ? 1.75 : 2), scale: 1, refl: true, shadow: COARSE ? 1024 : 2048, crowd: COARSE ? .75 : 1, msaa: 4, floor: COARSE ? 3072 : 4096 };
+// Graphics tier: 0 full, 1 phones, 2 minimal. Losing the GPU drops a tier, and the drop is remembered for the next visit.
+const Tier = {
+  key: 'rimshaker.tier', max: 2,
+  get() { let t = 0; try { t = +localStorage.getItem(this.key) || 0; } catch { /* private mode */ } return Math.min(this.max, Math.max(COARSE ? 1 : 0, t)); },
+  set(t) { try { localStorage.setItem(this.key, t); return true; } catch { return false; } }
+};
+const Q = {
+  scale: 1, tier: Tier.get(),
+  ...[
+    { pr: 2, shadow: 2048, crowd: 1, msaa: 4, floor: 4096, canRefl: true },
+    { pr: 1.25, shadow: 1024, crowd: .6, msaa: 0, floor: 2048, canRefl: false },
+    { pr: 1, shadow: 0, crowd: .4, msaa: 0, floor: 1024, canRefl: false }
+  ][Tier.get()]
+};
+Q.pr = Math.min(devicePixelRatio || 1, Q.pr); Q.refl = Q.canRefl;
 const R = {};
 const LAYER_REFL = 1;
 
+// The browser took the GPU away. Reload one tier lighter; at the lightest tier, leave the choice to the player.
+function onContextLost() {
+  if (R.lost) return; R.lost = true;
+  const hidden = document.hidden, lighter = !hidden && Q.tier < Tier.max && Tier.set(Q.tier + 1);
+  if (hidden) { document.addEventListener('visibilitychange', () => location.reload(), { once: true }); return; } // dropped in the background, not overloaded
+  loadFailed(lighter ? 'Your device ran short of graphics power. Switching to lighter graphics.' : 'Your device stopped the 3D graphics. Close other tabs or apps, then reload.');
+  if (lighter) setTimeout(() => location.reload(), 1200);
+}
+
 function initRender(canvas) {
-  const r = R.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+  canvas.addEventListener('webglcontextlost', onContextLost);
+  const r = R.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: Q.tier ? 'default' : 'high-performance', stencil: false });
   r.setPixelRatio(1); r.autoClear = false;
-  r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false;
+  r.shadowMap.enabled = Q.shadow > 0; r.shadowMap.type = Q.tier ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false;
   r.toneMapping = THREE.NoToneMapping;
   R.scene = new THREE.Scene(); R.scene.background = new THREE.Color(0x07060a);
   R.scene.fog = new THREE.FogExp2(0x0d0a12, .0085);
   R.cam = new THREE.PerspectiveCamera(40, 1, .1, 170);
   R.rc = new THREE.PerspectiveCamera(); R.rc.matrixAutoUpdate = false; R.rc.matrixWorldAutoUpdate = false; R.rc.layers.set(LAYER_REFL);
   const gl = r.getContext(); let type = THREE.HalfFloatType;
-  if (!r.extensions.get('EXT_color_buffer_half_float') && !r.extensions.get('EXT_color_buffer_float')) type = THREE.UnsignedByteType;
+  if (Q.tier > 1 || !r.extensions.get('EXT_color_buffer_half_float') && !r.extensions.get('EXT_color_buffer_float')) type = THREE.UnsignedByteType;
   Q.msaa = Math.min(Q.msaa, gl.getParameter(gl.MAX_SAMPLES) || 0);
   R.type = type;
   const rt = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, ...o });
@@ -61,7 +85,7 @@ function sizeRender(w, h) {
   if (W === R.W && H === R.H) return;
   R.W = W; R.H = H; R.r.setSize(W, H, false);
   R.main.setSize(W, H); R.uRes.value.set(W, H);
-  const f = Math.min(1, 640 / Math.max(W, H)) ; R.refl.setSize(Math.max(2, W * f | 0), Math.max(2, H * f | 0));
+  const f = Math.min(1, 640 / Math.max(W, H)) ; if (Q.canRefl) R.refl.setSize(Math.max(2, W * f | 0), Math.max(2, H * f | 0));
   let a = W >> 1 || 1, b = H >> 1 || 1; R.half.setSize(a, b);
   R.down.forEach((t, i) => { a = a >> 1 || 1; b = b >> 1 || 1; t.setSize(a, b); if (R.up[i]) R.up[i].setSize(a, b); });
   R.cam.aspect = w / h; R.cam.updateProjectionMatrix();

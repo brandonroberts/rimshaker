@@ -30,7 +30,7 @@ h1{font:900 clamp(60px,17vw,132px)/.82 var(--d);margin:0;letter-spacing:-.01em;t
 #load p{margin:0;color:var(--dim)}
 #bar{width:min(260px,70vw);height:6px;background:#ffffff22;border-radius:3px;overflow:hidden}#bar i{display:block;height:100%;width:4%;background:#fff;transition:width .3s}
 </style>
-<div id="load"><h1>Rimshaker</h1><div id="bar"><i></i></div><p id="loadmsg">Lacing up</p></div>
+<div id="load"><h1>Rimshaker</h1><div id="bar"><i></i></div><p id="loadmsg">Lacing up</p><button class="alt" id="reload" style="padding:0 28px" hidden>Reload</button></div>
 
 <style>
 #menu{display:flex;flex-direction:column;justify-content:space-between;z-index:3;pointer-events:none}
@@ -141,6 +141,7 @@ table{width:100%;border-collapse:collapse;font-size:16px}th,td{padding:4px 3px;t
 
 <script>
 const $ = id => document.getElementById(id), prog = (p, m) => { $('bar').firstChild.style.width = p + '%'; if (m) $('loadmsg').textContent = m; };
+const loadFailed = m => { const l = $('load'); clearTimeout(window.hideLoad); l.hidden = false; l.style.opacity = 1; $('loadmsg').textContent = m; $('reload').hidden = false; $('reload').onclick = () => location.reload(); };
 const FILES = ['util', 'render', 'body', 'moves', 'arena', 'sim', 'ai', 'fx', 'audio', 'ui', 'main'];
 const addJS = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(src); document.body.append(s); });
 (async () => {
@@ -148,8 +149,8 @@ const addJS = src => new Promise((ok, no) => { const s = document.createElement(
     prog(10, 'Rolling out the ball rack');
     await addJS('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js').catch(() => addJS('https://unpkg.com/three@0.160.1/build/three.min.js'));
     for (let i = 0; i < FILES.length; i++) { await addJS('js/' + FILES[i] + '.js'); prog(35 + i * 3); }
-    prog(70, 'Turning on the lights'); boot();
-  } catch (e) { $('loadmsg').textContent = 'The game could not load (' + (e && e.message || e) + '). Check your connection and reopen the page.'; }
+    prog(70, 'Turning on the lights'); await boot();
+  } catch (e) { console.error(e); if (!(typeof R === 'object' && R.lost)) loadFailed('The game could not load (' + (e && e.message || e) + ').'); }
 })();
 </script>
 </body>

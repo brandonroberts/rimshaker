@@ -103,7 +103,7 @@ function startGame() {
 
 const fill = k => { Q.fill = k; for (const m of A.crowd) m.geometry.instanceCount = Math.ceil(m.userData.list.length * k); }; // seats taken
 function applyGfx() {
-  const g = Opt.gfx; if (g === 'high') { Q.auto = false; Q.scale = 1; Q.refl = true; fill(1); } else if (g === 'low') { Q.auto = false; Q.scale = .62; Q.refl = false; fill(.45); } else { Q.auto = true; Q.scale = 1; Q.refl = true; fill(1); } R.uReflK.value = Q.refl ? 1 : 0; onSize();
+  const g = Opt.gfx; if (g === 'high') { Q.auto = false; Q.scale = 1; Q.refl = Q.canRefl; fill(Q.crowd); } else if (g === 'low') { Q.auto = false; Q.scale = .62; Q.refl = false; fill(Math.min(.45, Q.crowd)); } else { Q.auto = true; Q.scale = 1; Q.refl = Q.canRefl; fill(Q.crowd); } R.uReflK.value = Q.refl ? 1 : 0; onSize();
 }
 const onSize = () => { const w = innerWidth, h = innerHeight; if (w > 0 && h > 0) sizeRender(w, h); };
 
@@ -117,7 +117,7 @@ function simulate(dt) {
   if (Rep.want && S.t > Rep.want.at + Rep.want.post && (S.phase === 'inbound' || S.phase === 'break')) { const w = Rep.want; Rep.want = null; if (!S.demo) Rep.start({ ...w, side: w.side }); } else if (Rep.want && S.t > Rep.want.at + 4) Rep.want = null;
 }
 function frame(now) {
-  requestAnimationFrame(frame); let raw = Math.min(.1, (now - last) / 1000 || .016); last = now; if (UI.paused || document.hidden) return; perf(raw); tick(Math.min(raw, .045)); renderFrame();
+  requestAnimationFrame(frame); let raw = Math.min(.1, (now - last) / 1000 || .016); last = now; if (R.lost || UI.paused || document.hidden) return; perf(raw); tick(Math.min(raw, .045)); renderFrame();
 }
 function tick(raw) {
   clockT += raw; R.time.value = clockT; if (hitStop > 0) { hitStop -= raw; } if (tsHold > 0) tsHold -= raw; else tsTarget = 1; timeScale = damp(timeScale, tsTarget, tsTarget < timeScale ? 22 : 6, raw); const dt = raw * (hitStop > 0 ? .04 : timeScale); if (!$('help').hidden && S.phase !== 'menu') return;
@@ -145,5 +145,5 @@ async function boot() {
   try { initRender($('view')); } catch (e) { throw new Error('this browser has 3D graphics turned off'); }
   onSize(); prog(76, 'Laying the hardwood'); await pause(); initArena(TEAMS[Opt.home], TEAMS[Opt.away]); prog(88, 'Lining up the players'); await pause();
   bodies = PL.map(() => { const b = new Body(); R.scene.add(b.mesh); return b; }); initFX(); dressTeams(TEAMS[Opt.home], TEAMS[awayIdx()]); wire(); initUI(); toMenu(); applyGfx(); addEventListener('resize', () => { onSize(); Cine.snap = true; }); prog(96, 'Opening the doors'); await pause();
-  tick(.016); renderFrame(); $('load').style.opacity = 0; setTimeout(() => { $('load').hidden = true; }, 500); if (!window.__manual) requestAnimationFrame(t => { last = t; frame(t); });
+  tick(.016); renderFrame(); if (R.lost) return; $('load').style.opacity = 0; window.hideLoad = setTimeout(() => { $('load').hidden = true; }, 500); if (!window.__manual) requestAnimationFrame(t => { last = t; frame(t); });
 }

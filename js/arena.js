@@ -44,7 +44,7 @@ function paintCourt(home) {
 
 function buildFloor() {
   const m = new THREE.MeshStandardMaterial({ map: A.ftex, roughness: .5, envMapIntensity: .35 });
-  m.onBeforeCompile = s => {
+  if (Q.canRefl) m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { tR: R.uRefl, uRes: R.uRes, uRk: R.uReflK });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
@@ -157,7 +157,7 @@ function buildCrowd() {
 function buildLights() {
   const S = R.scene, L = A.L = {};
   L.hemi = new THREE.HemisphereLight(0xdfe6ff, 0x8a5a34, .62); S.add(L.hemi);
-  const k = L.key = new THREE.DirectionalLight(0xfff2df, 2.5); k.position.set(5, 19, 7); k.castShadow = true; k.shadow.mapSize.setScalar(Q.shadow); k.shadow.bias = -.0006; k.shadow.normalBias = .025; k.shadow.radius = 3.2;
+  const k = L.key = new THREE.DirectionalLight(0xfff2df, 2.5); k.position.set(5, 19, 7); k.castShadow = Q.shadow > 0; k.shadow.mapSize.setScalar(Q.shadow || 512); k.shadow.bias = -.0006; k.shadow.normalBias = .025; k.shadow.radius = 3.2;
   const c = k.shadow.camera; c.left = -9; c.right = 9; c.top = 9; c.bottom = -9; c.near = 4; c.far = 36; S.add(k, k.target);
   L.f1 = new THREE.DirectionalLight(0xbcd0ff, .85); L.f1.position.set(-14, 12, -10); L.f2 = new THREE.DirectionalLight(0xffd9b0, .55); L.f2.position.set(-3, 9, 16); S.add(L.f1, L.f2);
   for (const q of [L.hemi, k, L.f1, L.f2]) q.layers.enable(LAYER_REFL);
