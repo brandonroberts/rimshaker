@@ -18,18 +18,33 @@ Q.pr = Math.min(devicePixelRatio || 1, Q.pr); Q.refl = Q.canRefl;
 const R = {};
 const LAYER_REFL = 1;
 
-// The browser took the GPU away. Reload one tier lighter; at the lightest tier, leave the choice to the player.
+// What the renderer was doing, so a crash report can name the step.
+const Crash = {
+  key: 'rimshaker.crash', stage: 'starting', gpu: 'unknown GPU',
+  last() { try { return localStorage.getItem(this.key) || ''; } catch { return ''; } },
+  save() { const t = `level ${Q.tier}, step "${this.stage}", ${this.gpu}`; try { localStorage.setItem(this.key, t); } catch { /* private mode */ } return t; }
+};
+
+// Browsers refuse new 3D contexts for a while after a GPU crash. Reload once they allow one again.
+function reloadWhenReady() {
+  const tryIt = () => { if (!document.hidden && document.createElement('canvas').getContext('webgl2')) location.reload(); else setTimeout(tryIt, 5000); };
+  setTimeout(tryIt, 5000);
+}
+
+// The browser took the GPU away. Come back one tier lighter; at the lightest tier, leave the choice to the player.
 function onContextLost() {
   if (R.lost) return; R.lost = true;
-  const hidden = document.hidden, lighter = !hidden && Q.tier < Tier.max && Tier.set(Q.tier + 1);
-  if (hidden) { document.addEventListener('visibilitychange', () => location.reload(), { once: true }); return; } // dropped in the background, not overloaded
-  loadFailed(lighter ? 'Your device ran short of graphics power. Switching to lighter graphics.' : 'Your device stopped the 3D graphics. Close other tabs or apps, then reload.');
-  if (lighter) setTimeout(() => location.reload(), 1200);
+  if (document.hidden) { document.addEventListener('visibilitychange', () => location.reload(), { once: true }); return; } // dropped in the background, not overloaded
+  const lighter = Q.tier < Tier.max, info = Crash.save(); if (lighter) Tier.set(Q.tier + 1);
+  loadFailed(lighter ? 'The 3D graphics crashed. Restarting with lighter graphics, which can take a few minutes.' : 'The 3D graphics crashed on the lightest setting. Fully close the browser and open it again.', info);
+  if (lighter) reloadWhenReady();
 }
 
 function initRender(canvas) {
   canvas.addEventListener('webglcontextlost', onContextLost);
-  const r = R.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: Q.tier ? 'default' : 'high-performance', stencil: false });
+  let why = ''; canvas.addEventListener('webglcontextcreationerror', e => { why = e.statusMessage || ''; });
+  let r; try { r = R.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: Q.tier ? 'default' : 'high-performance', stencil: false }); } catch (e) { R.blocked = true; throw new Error(why || e.message); }
+  { const g = r.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); Crash.gpu = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); }
   r.setPixelRatio(1); r.autoClear = false;
   r.shadowMap.enabled = Q.shadow > 0; r.shadowMap.type = Q.tier ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false;
   r.toneMapping = THREE.NoToneMapping;
@@ -92,6 +107,25 @@ function sizeRender(w, h) {
 }
 
 function pass(m, target) { R.fs.material = m; R.r.setRenderTarget(target); R.r.render(R.fsScene, R.fsCam); }
+
+// Draw each object once on its own, so shaders compile and textures upload in small steps rather than in one long frame.
+async function warmUp(pause) {
+  const { r, scene, cam } = R, gl = r.getContext(), px = new Uint8Array(4), undo = [];
+  const flush = () => { r.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return !gl.isContextLost(); };
+  const objs = scene.children.filter(o => !o.isLight && !o.isCamera);
+  const draw = (shadow, name) => { Crash.stage = name; r.shadowMap.needsUpdate = shadow; r.setRenderTarget(R.main); r.clear(); r.render(scene, cam); return flush(); };
+  objs.forEach(o => { undo.push([o, o.visible, o.frustumCulled]); o.traverse(c => { if (c !== o) undo.push([c, c.visible, c.frustumCulled]); }); o.visible = false; });
+  let ok = draw(true, 'empty scene');
+  for (let i = 0; ok && i < objs.length; i++) {
+    const o = objs[i]; let m = null, n = 0; o.traverse(c => { c.visible = true; c.frustumCulled = false; if (c.material) { m ||= c; n++; } });
+    const name = `${i} ${o.type} x${n}${m ? ' ' + [].concat(m.material).map(q => q.type).join('+') + (m.isInstancedMesh || m.geometry.isInstancedBufferGeometry ? ' instanced' : '') : ''}`;
+    ok = draw(false, name) && (!Q.shadow || draw(true, name + ' shadow')); o.visible = false; await pause();
+  }
+  for (const [o, v, f] of undo) { o.visible = v; o.frustumCulled = f; }
+  if (ok) { Crash.stage = 'full frame'; renderFrame(); ok = flush(); }
+  if (ok) Crash.stage = 'running';
+  return ok;
+}
 
 const _flipY = new THREE.Matrix4().makeScale(1, -1, 1);
 function renderFrame() {
