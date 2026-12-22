@@ -89,7 +89,7 @@ const Cam = {
   play(e) {
     if (!e) return; if (e.type in this.stat) this.stat[e.type]++; const p = PL[0]; S.rate = IDEAL * SHOT_T * 1000 / this.det.tempo;
     if (e.type === 'start') { this.live = S.go >= 0 && !S.done && ball.st === 'held' && !p.act; if (this.live) act('s', true); }
-    else if (e.type === 'release') { if (this.live) { const off = this.det.judge(e.ms); this.stat.off.push(off); Inp.sk = clamp(IDEAL + off * .22, .4, 1.08); act('s', false); } else if (S.go >= 0 && !S.done && S.left > 0) { this.stat.soon++; call('Too soon', 'Wait for the ball', 1); } this.live = false; }
+    else if (e.type === 'release') { if (this.live) { const off = this.det.judge(e.ms, e.err); this.stat.off.push(off); Inp.sk = clamp(IDEAL + off * .22, .4, 1.08); act('s', false); } else if (S.go >= 0 && !S.done && S.left > 0) { this.stat.soon++; call('Too soon', 'Wait for the ball', 1); } this.live = false; }
     else if (e.type === 'cancel' && this.live || e.type === 'finish' && e.short && this.live) { Inp.sCancel = true; Inp.shoot = false; this.live = false; }
   }
 };

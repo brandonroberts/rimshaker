@@ -179,7 +179,7 @@ function stepPlayer(p, dt) {
   // actions
   const hx = hoopX(p.team);
   switch (p.act) {
-    case 'shot': { p.k = p.at * (S.rate || 1) / SHOT_T; if (p.k > .42 && !p.jumped) { p.jumped = true; p.vy = 3.4; } if (p.relT < 0) { if (p.k > 1.08) releaseShot(p, 1.08); if (!has && p.relT < 0) p.act = null; } else if (p.y <= 0 && p.relT > .5) p.act = null; break; }
+    case 'shot': { p.k = p.at * (S.rate || 1) / SHOT_T; if (p.k > .42 && !p.jumped) { p.jumped = true; p.vy = 3.4; } if (p.relT < 0) { if (S.rate) p.k = Math.min(p.k, 1); else if (p.k > 1.08) releaseShot(p, 1.08); /* the camera says when a real shot is over */ if (!has && p.relT < 0) p.act = null; } else if (p.y <= 0 && p.relT > .5) p.act = null; break; }
     case 'fake': if (p.at > .16) p.act = null; break;
     case 'lay': { const q = Math.min(1, p.at / p.T); p.x = lerp(p.p0.x, p.p1.x, q); p.z = lerp(p.p0.z, p.p1.z, q); p.y = 4 * .72 * q * (1 - q); if (q > .54 && p.relT < 0 && has) {
       const c = contest(p), diff = p.team === 1 ? [.045, .02, 0][S.diff] : 0, r = Math.random(), miss = .07 + c * .42 + diff * 2 - (p.d.dnk + p.d.sht - 160) * .004; p.relT = 0; const b = local(p, ...p.pose.slice(31, 34)); Object.assign(ball.p, b); ball.st = 'shot'; ball.by = null; ball.reset(); const bad = r < miss && !p.heat, a = rnd(TAU), e = bad ? rnd(.2, .3) : rnd(0, .03); ball.launch(hx + Math.cos(a) * e, RIM_Y, Math.sin(a) * e, 60); ball.shot = { p, three: false, d: dHoop(p), kind: 'layup', c, perfect: false }; p.stats.fga++; credit(p); Bus.emit('release', ball.shot);
