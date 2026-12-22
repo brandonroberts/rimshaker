@@ -143,7 +143,7 @@ async function boot() {
   const fonts = Promise.all([`900 40px ${FONT_D.split(',')[0]}`, '600 20px "Saira Condensed"', '800 20px "Saira Condensed"'].map(f => document.fonts.load(f, 'ABC123'))).catch(() => { }); await Promise.race([fonts, new Promise(r => setTimeout(r, 2500))]);
   const pause = () => new Promise(r => setTimeout(r, 16));
   initRender($('view'));
-  onSize(); prog(76, 'Laying the hardwood'); await pause(); Crash.stage = 'building arena'; initArena(TEAMS[Opt.home], TEAMS[Opt.away]); prog(88, 'Lining up the players'); await pause(); Crash.stage = 'building players';
+  onSize(); prog(76, 'Laying the hardwood'); await pause(); Crash.at('building arena', simplerLight()); initArena(TEAMS[Opt.home], TEAMS[Opt.away]); prog(88, 'Lining up the players'); await pause(); Crash.at('building players', simplerLight());
   bodies = PL.map(() => { const b = new Body(); R.scene.add(b.mesh); return b; }); initFX(); dressTeams(TEAMS[Opt.home], TEAMS[awayIdx()]); wire(); initUI(); toMenu(); applyGfx(); addEventListener('resize', () => { onSize(); Cine.snap = true; }); prog(96, 'Opening the doors'); await pause();
-  tick(.016); if (!await warmUp(pause)) return onContextLost(); if (R.lost) return; $('load').style.opacity = 0; window.hideLoad = setTimeout(() => { $('load').hidden = true; }, 500); if (!window.__manual) requestAnimationFrame(t => { last = t; frame(t); });
+  tick(.016); if (!await warmUp(pause)) return onContextLost(); if (Fix.log.length) { $('gfxinfo').textContent = crashText(); $('gfxinfo').hidden = false; } if (R.lost) return; $('load').style.opacity = 0; window.hideLoad = setTimeout(() => { $('load').hidden = true; }, 500); if (!window.__manual) requestAnimationFrame(t => { last = t; frame(t); });
 }

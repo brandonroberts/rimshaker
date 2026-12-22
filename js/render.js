@@ -1,29 +1,43 @@
 // Renderer, planar floor reflection, bloom and final grade.
 const COARSE = matchMedia('(pointer:coarse)').matches;
-// Graphics tier: 0 full, 1 phones, 2 minimal. Losing the GPU drops a tier, and the drop is remembered for the next visit.
-const Tier = {
-  key: 'rimshaker.tier', max: 2,
-  get() { let t = 0; try { t = +localStorage.getItem(this.key) || 0; } catch { /* private mode */ } return Math.min(this.max, Math.max(COARSE ? 1 : 0, t)); },
-  set(t) { try { localStorage.setItem(this.key, t); return true; } catch { return false; } }
+// Workarounds learned from GPU crashes on this device, kept between visits.
+const Fix = {
+  key: 'rimshaker.fix1',
+  tier: COARSE ? 1 : 0, // 0 full, 1 phones, 2 minimal
+  mat: 0,     // 0 full lighting, 1 no environment light, 2 simple lighting, 3 unlit
+  tex: 0,     // 1 plain uploads without mipmaps, 2 also no sRGB textures
+  noShadow: 0, noPost: 0, skip: [], log: [],
+  load() { try { Object.assign(this, JSON.parse(localStorage.getItem(this.key))); } catch { /* none, or private mode */ } },
+  save() { const { tier, mat, tex, noShadow, noPost, skip, log } = this; try { localStorage.setItem(this.key, JSON.stringify({ tier, mat, tex, noShadow, noPost, skip, log })); return true; } catch { return false; } },
+  text() { return `level ${this.tier}, light ${this.mat}, texture ${this.tex}, shadow ${this.noShadow ? 'off' : 'on'}, effects ${this.noPost ? 'off' : 'on'}, hidden ${this.skip.join(' ') || 'none'}`; }
+};
+Fix.load();
+const litMaterial = o => {
+  if (Fix.mat < 2) return new THREE.MeshStandardMaterial(o);
+  const { roughness, metalness, envMapIntensity, ...a } = o; if (Fix.mat < 3) return new THREE.MeshLambertMaterial(a);
+  const { emissive, emissiveIntensity, emissiveMap, bumpMap, bumpScale, ...b } = a; return new THREE.MeshBasicMaterial(b);
+};
+const safeTexture = t => {
+  if (Fix.tex) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.anisotropy = 1; }
+  if (Fix.tex > 1) t.colorSpace = THREE.NoColorSpace; // decoded in the shader instead, see initRender
+  return t;
 };
 const Q = {
-  scale: 1, tier: Tier.get(),
+  scale: 1, tier: Fix.tier,
   ...[
     { pr: 2, shadow: 2048, crowd: 1, msaa: 4, floor: 4096, canRefl: true },
     { pr: 1.25, shadow: 1024, crowd: .6, msaa: 0, floor: 2048, canRefl: false },
     { pr: 1, shadow: 0, crowd: .4, msaa: 0, floor: 1024, canRefl: false }
-  ][Tier.get()]
+  ][Fix.tier]
 };
-Q.pr = Math.min(devicePixelRatio || 1, Q.pr); Q.refl = Q.canRefl;
+Q.pr = Math.min(devicePixelRatio || 1, Q.pr); Q.refl = Q.canRefl; if (Fix.noShadow) Q.shadow = 0;
 const R = {};
 const LAYER_REFL = 1;
 
-// What the renderer was doing, so a crash report can name the step.
-const Crash = {
-  key: 'rimshaker.crash', stage: 'starting', gpu: 'unknown GPU',
-  last() { try { return localStorage.getItem(this.key) || ''; } catch { return ''; } },
-  save() { const t = `level ${Q.tier}, step "${this.stage}", ${this.gpu}`; try { localStorage.setItem(this.key, t); } catch { /* private mode */ } return t; }
-};
+// What the renderer is doing now, and what to change if the GPU crashes while doing it.
+const Crash = { stage: 'starting', gpu: 'unknown GPU', fix: null, at(stage, fix) { this.stage = stage; this.fix = fix; } };
+const simplerLight = () => Fix.mat < 3 ? { mat: Fix.mat + 1 } : null;
+const lighterLoad = () => Fix.tier < 2 ? { tier: Fix.tier + 1 } : Fix.noPost ? null : { noPost: 1 };
 
 // Browsers refuse new 3D contexts for a while after a GPU crash. Reload once they allow one again.
 function reloadWhenReady() {
@@ -31,14 +45,15 @@ function reloadWhenReady() {
   setTimeout(tryIt, 5000);
 }
 
-// The browser took the GPU away. Come back one tier lighter; at the lightest tier, leave the choice to the player.
+// The browser took the GPU away. Remember a workaround for the step that failed, then start again.
 function onContextLost() {
   if (R.lost) return; R.lost = true;
-  if (document.hidden) { document.addEventListener('visibilitychange', () => location.reload(), { once: true }); return; } // dropped in the background, not overloaded
-  const lighter = Q.tier < Tier.max, info = Crash.save(); if (lighter) Tier.set(Q.tier + 1);
-  loadFailed(lighter ? 'The 3D graphics crashed. Restarting with lighter graphics, which can take a few minutes.' : 'The 3D graphics crashed on the lightest setting. Fully close the browser and open it again.', info);
-  if (lighter) reloadWhenReady();
+  if (document.hidden) { document.addEventListener('visibilitychange', () => location.reload(), { once: true }); return; } // dropped in the background, not a crash
+  Fix.log.push(Crash.stage); const again = Crash.fix && Fix.log.length < 12; if (again) Object.assign(Fix, Crash.fix); const saved = Fix.save();
+  loadFailed(again && saved ? 'The 3D graphics crashed. Trying again without the part that failed. This can take a few minutes.' : 'The 3D graphics keep crashing on this device.', crashText());
+  if (again && saved) reloadWhenReady();
 }
+const crashText = () => `${Crash.gpu}. Failed: ${Fix.log.join('; ') || 'none'}. Now: ${Fix.text()}`;
 
 function initRender(canvas) {
   canvas.addEventListener('webglcontextlost', onContextLost);
@@ -47,7 +62,8 @@ function initRender(canvas) {
   { const g = r.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); Crash.gpu = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); }
   r.setPixelRatio(1); r.autoClear = false;
   r.shadowMap.enabled = Q.shadow > 0; r.shadowMap.type = Q.tier ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false;
-  r.toneMapping = THREE.NoToneMapping;
+  r.toneMapping = Fix.noPost ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  if (Fix.tex > 1) THREE.ShaderChunk.map_fragment = THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;', 'sampledDiffuseColor.rgb = pow(sampledDiffuseColor.rgb, vec3(2.2)); diffuseColor *= sampledDiffuseColor;');
   R.scene = new THREE.Scene(); R.scene.background = new THREE.Color(0x07060a);
   R.scene.fog = new THREE.FogExp2(0x0d0a12, .0085);
   R.cam = new THREE.PerspectiveCamera(40, 1, .1, 170);
@@ -108,23 +124,42 @@ function sizeRender(w, h) {
 
 function pass(m, target) { R.fs.material = m; R.r.setRenderTarget(target); R.r.render(R.fsScene, R.fsCam); }
 
-// Draw each object once on its own, so shaders compile and textures upload in small steps rather than in one long frame.
+// Test each graphics feature by itself, simplest first, then draw each object once on its own. This keeps every GPU
+// job short, and if one crashes the device we know which one to leave out next time.
 async function warmUp(pause) {
-  const { r, scene, cam } = R, gl = r.getContext(), px = new Uint8Array(4), undo = [];
+  const { r, scene, cam } = R, gl = r.getContext(), px = new Uint8Array(4), undo = [], key = A.L.key, env = scene.environment;
   const flush = () => { r.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return !gl.isContextLost(); };
-  const objs = scene.children.filter(o => !o.isLight && !o.isCamera);
-  const draw = (shadow, name) => { Crash.stage = name; r.shadowMap.needsUpdate = shadow; r.setRenderTarget(R.main); r.clear(); r.render(scene, cam); return flush(); };
+  const draw = async (name, fix, shadow = false) => { Crash.at(name, fix); r.shadowMap.needsUpdate = shadow; r.setRenderTarget(Fix.noPost ? null : R.main); r.clear(); r.render(scene, cam); const ok = flush(); await pause(); return ok && !R.lost; };
+  const objs = scene.children.filter(o => !o.isLight && !o.isCamera && o !== key.target);
   objs.forEach(o => { undo.push([o, o.visible, o.frustumCulled]); o.traverse(c => { if (c !== o) undo.push([c, c.visible, c.frustumCulled]); }); o.visible = false; });
-  let ok = draw(true, 'empty scene');
-  for (let i = 0; ok && i < objs.length; i++) {
-    const o = objs[i]; let m = null, n = 0; o.traverse(c => { c.visible = true; c.frustumCulled = false; if (c.material) { m ||= c; n++; } });
-    const name = `${i} ${o.type} x${n}${m ? ' ' + [].concat(m.material).map(q => q.type).join('+') + (m.isInstancedMesh || m.geometry.isInstancedBufferGeometry ? ' instanced' : '') : ''}`;
-    ok = draw(false, name) && (!Q.shadow || draw(true, name + ' shadow')); o.visible = false; await pause();
+
+  key.castShadow = false; scene.environment = null;
+  if (!await draw('empty scene', simplerLight())) return false;
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1)); quad.frustumCulled = false; quad.position.copy(cam.position).add(new THREE.Vector3(0, 0, -3).applyQuaternion(cam.quaternion)); quad.quaternion.copy(cam.quaternion); scene.add(quad);
+  const probe = async (name, fix, material, shadow) => { quad.material = material; quad.receiveShadow = !!shadow; const ok = await draw(name, fix, shadow); material.dispose(); return ok; };
+  const map = A.ftex, O = { map, roughness: .5 };
+  if (!await probe('plain test', lighterLoad(), new THREE.MeshBasicMaterial())) return false;
+  if (!await probe('texture test', Fix.tex < 2 ? { tex: Fix.tex + 1 } : null, new THREE.MeshBasicMaterial({ map }))) return false;
+  if (Fix.mat < 3 && !await probe('simple light test', { mat: 3 }, new THREE.MeshLambertMaterial({ map }))) return false;
+  if (Fix.mat < 2 && !await probe('full light test', { mat: 2 }, new THREE.MeshStandardMaterial(O))) return false;
+  scene.environment = env;
+  if (Fix.mat < 1 && !await probe('environment light test', { mat: 1 }, new THREE.MeshStandardMaterial(O))) return false;
+  key.castShadow = Q.shadow > 0;
+  if (Q.shadow && Fix.mat < 3) { quad.castShadow = true; if (!await probe('shadow test', { noShadow: 1 }, litMaterial(O), true)) return false; }
+  scene.remove(quad); quad.geometry.dispose();
+
+  for (let i = 0; i < objs.length; i++) {
+    const o = objs[i]; if (Fix.skip.includes(i)) { scene.remove(o); continue; }
+    const types = new Set(); let lit = false; o.traverse(c => { c.visible = true; c.frustumCulled = false; for (const m of [].concat(c.material || [])) { types.add(m.type); lit ||= m.lights || /Standard|Lambert/.test(m.type); } });
+    const name = `object ${i} ${o.type} ${[...types].join('+')}`, hide = { skip: [...Fix.skip, i] };
+    if (!await draw(name, lit && simplerLight() || hide)) return false;
+    if (Q.shadow && !await draw(name + ' shadow', { noShadow: 1 }, true)) return false;
+    o.visible = false;
   }
   for (const [o, v, f] of undo) { o.visible = v; o.frustumCulled = f; }
-  if (ok) { Crash.stage = 'full frame'; renderFrame(); ok = flush(); }
-  if (ok) Crash.stage = 'running';
-  return ok;
+  Crash.at('full frame', Fix.noPost ? lighterLoad() : { noPost: 1 }); renderFrame(); if (!flush()) return false; await pause(); if (R.lost) return false;
+  Crash.at('playing', lighterLoad());
+  return true;
 }
 
 const _flipY = new THREE.Matrix4().makeScale(1, -1, 1);
@@ -140,7 +175,7 @@ function renderFrame() {
     rc.projectionMatrixInverse.copy(rc.projectionMatrix).invert();
     r.setRenderTarget(R.refl); r.clear(); r.render(scene, rc);
   }
-  r.setRenderTarget(R.main); r.clear(); r.render(scene, cam);
+  r.setRenderTarget(Fix.noPost ? null : R.main); r.clear(); r.render(scene, cam); if (Fix.noPost) return;
   const D = R.mDown.uniforms, U = R.mUp.uniforms;
   D.t.value = R.main.texture; D.px.value.set(1 / R.W, 1 / R.H); D.th.value = 0; pass(R.mDown, R.half);
   let src = R.half;

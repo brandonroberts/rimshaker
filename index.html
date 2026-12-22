@@ -127,6 +127,7 @@ table{width:100%;border-collapse:collapse;font-size:16px}th,td{padding:4px 3px;t
   <dl id="keys"></dl>
   <p>Hold Shoot, then let go when the bar reaches the green. A quick tap is a pump fake. Sprint at the rim and shoot to dunk.</p>
   <p>Pass while a teammate is cutting to the rim for an alley-oop. On defence, let go of the stick and your player guards on his own. Hit three in a row and he catches fire.</p>
+  <p id="gfxinfo" style="font-size:12px;overflow-wrap:anywhere" hidden></p>
   <button class="go" id="helpx">Got it</button>
 </div></div>
 <div class="sheet" id="paused" hidden><div>
@@ -152,7 +153,7 @@ const addJS = src => new Promise((ok, no) => { const s = document.createElement(
     prog(70, 'Turning on the lights'); await boot();
   } catch (e) { console.error(e); if (!(typeof R === 'object' && R.lost)) {
       const why = e && e.message || e;
-      if (typeof R === 'object' && R.blocked) { loadFailed('The browser is not allowing 3D graphics right now. This can follow a graphics crash. It will retry by itself, or fully close the browser and open it again.', String(why).replace(/\.$/, '') + (Crash.last() ? '. Last crash: ' + Crash.last() : '')); reloadWhenReady(); }
+      if (typeof R === 'object' && R.blocked) { loadFailed('The browser is not allowing 3D graphics right now. This can follow a graphics crash. It will retry by itself, or fully close the browser and open it again.', String(why).replace(/\.$/, '') + '. ' + crashText()); reloadWhenReady(); }
       else loadFailed('The game could not load (' + why + ').');
     } }
 })();

@@ -77,7 +77,7 @@ function drawMotif(g, motif, r, col, col2) {
   } else { for (let k = 0; k < 3; k++) poly([[-.84 + k * .16, -.5 + k * .36], [.86 - k * .2, -.5 + k * .36], [.62 - k * .2, -.26 + k * .36], [-.6 + k * .16, -.26 + k * .36]]); }
   g.restore();
 }
-const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', Fix.tex ? { willReadFrequently: true } : undefined)]; };
 const FONT_D = '"Big Shoulders Display", "Saira Condensed", Impact, sans-serif', FONT_U = '"Saira Condensed", "Arial Narrow", Arial, sans-serif';
 
 // Tiny event bus so the simulation never touches graphics or sound.

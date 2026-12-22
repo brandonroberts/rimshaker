@@ -10,7 +10,7 @@ function ballTexture() {
 }
 
 function initFX() {
-  const S_ = R.scene, [bt, bb] = ballTexture(); const bm = FX.ballMat = new THREE.MeshStandardMaterial({ map: bt, bumpMap: bb, bumpScale: 1.4, roughness: .52, envMapIntensity: .8, emissive: 0xff5510, emissiveIntensity: 0, emissiveMap: bt });
+  const S_ = R.scene, [bt, bb] = ballTexture(); const bm = FX.ballMat = litMaterial({ map: bt, bumpMap: bb, bumpScale: 1.4, roughness: .52, envMapIntensity: .8, emissive: 0xff5510, emissiveIntensity: 0, emissiveMap: bt });
   const bg = new THREE.SphereGeometry(BALL_R, 32, 24); const mk = () => { const m = new THREE.Mesh(bg, bm); m.castShadow = true; m.layers.enable(LAYER_REFL); m.frustumCulled = false; S_.add(m); return m; };
   FX.ball = mk(); FX.xb = xb.map(mk); FX.xb.forEach(b => { b.visible = false; });
   // racks for the contest
@@ -41,7 +41,7 @@ function mkParts(n, add) {
   return P;
 }
 function mkConfetti(n) {
-  const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(.075, .13), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .4 }), n), d = [], M = new THREE.Matrix4(), Z = new THREE.Matrix4().makeScale(0, 0, 0), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(); for (let i = 0; i < n; i++) { d.push({ l: 0 }); m.setMatrixAt(i, Z); m.setColorAt(i, new THREE.Color(1, 1, 1)); } m.frustumCulled = false; m.visible = false; R.scene.add(m); let on = 0;
+  const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(.075, .13), litMaterial({ side: THREE.DoubleSide, roughness: .4 }), n), d = [], M = new THREE.Matrix4(), Z = new THREE.Matrix4().makeScale(0, 0, 0), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(); for (let i = 0; i < n; i++) { d.push({ l: 0 }); m.setMatrixAt(i, Z); m.setColorAt(i, new THREE.Color(1, 1, 1)); } m.frustumCulled = false; m.visible = false; R.scene.add(m); let on = 0;
   return { burst(cols, k = n) { m.visible = true; on = 11; for (let i = 0; i < k; i++) { Object.assign(d[i], { l: rnd(6, 11), x: rnd(-11, 11), y: rnd(9, 20), z: rnd(-7, 7), vx: rnd(-.6, .6), vz: rnd(-.6, .6), a: rnd(TAU), b: rnd(TAU), s: rnd(2, 7), f: rnd(1.4, 2.5) }); m.setColorAt(i, new THREE.Color(cols[i % cols.length])); } m.instanceColor.needsUpdate = true; },
     step(dt) { if (on <= 0) { m.visible = false; return; } on -= dt; d.forEach((o, i) => { if (o.l <= 0) { m.setMatrixAt(i, Z); return; } o.l -= dt; o.a += dt * o.s; o.b += dt * o.s * .7; if (o.y > .02) { o.y -= o.f * dt; o.x += (o.vx + Math.sin(o.a * .6) * .7) * dt; o.z += (o.vz + Math.cos(o.b * .5) * .7) * dt; e.set(o.a, o.b, 0); } else { o.y = .02; e.set(Math.PI / 2, 0, o.b); o.s = 0; } q.setFromEuler(e); v.set(o.x, o.y, o.z); M.compose(v, q, ONE); m.setMatrixAt(i, M); }); m.instanceMatrix.needsUpdate = true; }, clear() { on = 0; m.visible = false; } };
 }

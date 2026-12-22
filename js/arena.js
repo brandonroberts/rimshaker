@@ -1,8 +1,8 @@
 // The building: floor, stands, crowd, lights, hoops, nets, boards.
 const A = { ex: { value: .15 }, wave: { value: -99 }, hoops: [], home: null, away: null };
 const refl = o => { o.traverse(c => c.layers.enable(LAYER_REFL)); return o; };
-const std = (c, r = .6, m = 0, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m, envMapIntensity: .6, ...o });
-const tex = (cv, srgb = true) => { const t = new THREE.CanvasTexture(cv); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+const std = (c, r = .6, m = 0, o = {}) => litMaterial({ color: c, roughness: r, metalness: m, envMapIntensity: .6, ...o });
+const tex = (cv, srgb = true) => { const t = new THREE.CanvasTexture(cv); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return safeTexture(t); };
 const FL = 33.4, FW = 20.6; // painted floor area
 
 function paintCourt(home) {
@@ -43,8 +43,8 @@ function paintCourt(home) {
 }
 
 function buildFloor() {
-  const m = new THREE.MeshStandardMaterial({ map: A.ftex, roughness: .5, envMapIntensity: .35 });
-  if (Q.canRefl) m.onBeforeCompile = s => {
+  const m = litMaterial({ map: A.ftex, roughness: .5, envMapIntensity: .35 });
+  if (Q.canRefl && Fix.mat < 3) m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { tR: R.uRefl, uRes: R.uRes, uRk: R.uReflK });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
@@ -84,7 +84,7 @@ function buildStands() {
   for (const [d, y, c] of prof) for (let j = 0; j <= N; j++) { const q = ringAt(j / N * ringLen(d) * .99999, d); pos.push(q[0], y, q[1]); col.push(c * .32, c * .29, c * .36); }
   for (let i = 0; i < prof.length - 1; i++) for (let j = 0; j < N; j++) { const a = i * (N + 1) + j, b = a + 1, c = a + N + 1, d = c + 1; ix.push(a, b, c, b, d, c); }
   let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g = g.toNonIndexed(); g.computeVertexNormals();
-  R.scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, side: THREE.DoubleSide, envMapIntensity: .25 })));
+  R.scene.add(new THREE.Mesh(g, litMaterial({ vertexColors: true, roughness: .9, side: THREE.DoubleSide, envMapIntensity: .25 })));
   // ribbon LED around the upper deck, and court-side boards
   const ribbon = (d, y, h, rep, t, k) => {
     const p = [], u = [], x = [], M = 160; for (let j = 0; j <= M; j++) { const q = ringAt(j / M * ringLen(d) * .99999, d); p.push(q[0], y, q[1], q[0], y + h, q[1]); u.push(-j / M * rep, 0, -j / M * rep, 1); if (j < M) x.push(j * 2, j * 2 + 1, j * 2 + 2, j * 2 + 1, j * 2 + 3, j * 2 + 2); }
@@ -177,7 +177,7 @@ function buildLights() {
   // image-based light from the same rig
   const es = new THREE.Scene(); es.background = new THREE.Color(.05, .045, .06); const em = (w, h, d, x, y, z, r, gr, b) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(r, gr, b) })); q.position.set(x, y, z); es.add(q); };
   for (const z of [-6, -2, 2, 6]) for (const x of [-9, -3, 3, 9]) em(2.2, .1, .9, x, 11, z, 15, 14, 12); em(40, .1, 40, 0, -4, 0, .5, .3, .16); em(30, 2, .1, 0, 3, -16, .5, .6, 1); em(30, 2, .1, 0, 3, 16, .5, .6, 1); em(.1, 2, 30, 17, 3, 0, 1, .5, .3); em(.1, 2, 30, -17, 3, 0, 1, .5, .3);
-  const pm = new THREE.PMREMGenerator(R.r); S.environment = pm.fromScene(es, .03).texture;
+  if (Fix.mat) L.hemi.intensity *= 1.8; else { const pm = new THREE.PMREMGenerator(R.r); S.environment = pm.fromScene(es, .03).texture; }
 }
 
 // ---- hoops
@@ -189,9 +189,9 @@ function buildHoop(side) {
   const arm = (x0, y0, x1, y1, t, z) => { const L = Math.hypot(x1 - x0, y1 - y0), b = box(L, t, t, x((x0 + x1) / 2), (y0 + y1) / 2, z, steel, st); b.rotation.z = Math.atan2(y1 - y0, x(x1 - x0)); if (side < 0) b.rotation.z = Math.atan2(y1 - y0, -(x1 - x0)); return b; };
   arm(16.6, .5, 14.3, 3.35, .2, 0); arm(17.2, .5, 14.0, 3.75, .13, .24); arm(17.2, .5, 14.0, 3.75, .13, -.24); arm(14.4, 3.35, 13.2, 3.35, .15, 0); arm(14.1, 3.75, 13.2, 3.75, .1, .3); arm(14.1, 3.75, 13.2, 3.75, .1, -.3);
   const bd = H.board = new THREE.Group(); bd.position.set(x(BOARD_X), 3.43, 0); G.add(bd);
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(.03, 1.07, 1.83), new THREE.MeshStandardMaterial({ color: 0xcfe4ee, transparent: true, opacity: .13, roughness: .04, metalness: .1, envMapIntensity: 2.4, depthWrite: false })); glass.position.x = x(.02); bd.add(glass);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(.03, 1.07, 1.83), litMaterial({ color: 0xcfe4ee, transparent: true, opacity: .13, roughness: .04, metalness: .1, envMapIntensity: 2.4, depthWrite: false })); glass.position.x = x(.02); bd.add(glass);
   const [c, g] = mkCanvas(366, 214); g.strokeStyle = '#fff'; g.lineWidth = 11; g.strokeRect(5, 5, 356, 204); g.lineWidth = 10; g.strokeRect(122, 78, 122, 92);
-  const mk = new THREE.Mesh(new THREE.PlaneGeometry(1.83, 1.07), new THREE.MeshStandardMaterial({ map: tex(c), transparent: true, side: THREE.DoubleSide, roughness: .5, depthWrite: false })); mk.rotation.y = -side * Math.PI / 2; mk.position.x = x(-.001); bd.add(mk);
+  const mk = new THREE.Mesh(new THREE.PlaneGeometry(1.83, 1.07), litMaterial({ map: tex(c), transparent: true, side: THREE.DoubleSide, roughness: .5, depthWrite: false })); mk.rotation.y = -side * Math.PI / 2; mk.position.x = x(-.001); bd.add(mk);
   const fr = std(0x2a2c33, .4, .6); box(.07, .05, 1.9, x(.02), .56, 0, fr, bd); box(.07, 1.12, .05, x(.02), 0, .94, fr, bd); box(.07, 1.12, .05, x(.02), 0, -.94, fr, bd); box(.1, .1, 1.92, x(.02), -.56, 0, pad, bd);
   H.led = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }); for (const z of [-.905, .905]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.02, 1.02, .02), H.led); l.position.set(x(-.02), 0, z); bd.add(l); } const lt = new THREE.Mesh(new THREE.BoxGeometry(.02, .02, 1.8), H.led); lt.position.set(x(-.02), .525, 0); bd.add(lt);
   box(.22, .42, .72, x(.12), .86, 0, steel, bd); const clk = new THREE.Mesh(new THREE.PlaneGeometry(.68, .38), new THREE.MeshBasicMaterial({ map: A.clkT, color: new THREE.Color(1.9, 1.9, 1.9), fog: false })); clk.rotation.y = -side * Math.PI / 2; clk.position.set(x(.005), .86, 0); bd.add(clk);
